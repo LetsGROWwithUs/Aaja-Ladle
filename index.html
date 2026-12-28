@@ -530,62 +530,85 @@
           return false;
         }
         if (!auth.currentUser) {
-          await signInAnonymously(auth);
+          showMultiError('Please sign in with Google or click "Play as Guest" above first.');
+          return false;
         }
-        return !!auth.currentUser;
+        return true;
       },
       async createRoom(archetype) {
         showMultiError('');
-        if (!(await this.ensureAuth())) return;
-        const code = genCode();
-        currentRoomId = code;
-        isHost = true;
-        this.isHost = true;
-        this.roomId = code;
-        const user = auth.currentUser;
-        const displayName = user.displayName || user.email || `Guest-${user.uid.slice(0, 5)}`;
+        const btn = document.getElementById('create-room-btn');
+        const origText = btn ? btn.textContent : 'Create Room';
+        if (btn) { btn.disabled = true; btn.textContent = 'Creating...'; }
+        try {
+          if (!(await this.ensureAuth())) return;
+          const code = genCode();
+          currentRoomId = code;
+          isHost = true;
+          this.isHost = true;
+          this.roomId = code;
+          const user = auth.currentUser;
+          const displayName = user.displayName || user.email || `Guest-${user.uid.slice(0, 5)}`;
 
-        await setDoc(getRoomDocRef(code), {
-          status: 'waiting',
-          createdAt: Date.now(),
-          hostId: user.uid,
-          hostName: displayName,
-          hostChar: archetype,
-          guestId: null,
-          guestName: null,
-          guestChar: null,
-          hostState: { x: -3.4, z: 0, angle: Math.PI / 2, hp: 100, shanti: 30, blocking: false, attacking: false, isSpecial: false, dodging: false },
-          guestState: { x: 3.4, z: 0, angle: -Math.PI / 2, hp: 100, shanti: 30, blocking: false, attacking: false, isSpecial: false, dodging: false },
-          winner: null,
-        });
-        this.listenRoom(code);
-        setConnStatus(`Room ${code}`, 'bg-sky-400');
+          await setDoc(getRoomDocRef(code), {
+            status: 'waiting',
+            createdAt: Date.now(),
+            hostId: user.uid,
+            hostName: displayName,
+            hostChar: archetype,
+            guestId: null,
+            guestName: null,
+            guestChar: null,
+            hostState: { x: -3.4, z: 0, angle: Math.PI / 2, hp: 100, shanti: 30, blocking: false, attacking: false, isSpecial: false, dodging: false },
+            guestState: { x: 3.4, z: 0, angle: -Math.PI / 2, hp: 100, shanti: 30, blocking: false, attacking: false, isSpecial: false, dodging: false },
+            winner: null,
+          });
+          this.listenRoom(code);
+          setConnStatus(`Room ${code}`, 'bg-sky-400');
+        } catch (err) {
+          console.error('Create room error:', err);
+          currentRoomId = null;
+          this.roomId = null;
+          showMultiError('Could not create room: ' + (err.message || err.code || err));
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = origText; }
+        }
       },
       async joinRoom(codeRaw, archetype) {
         showMultiError('');
         const code = (codeRaw || '').trim().toUpperCase();
         if (code.length < 4) return showMultiError('Enter a valid 4-6 character room code.');
-        if (!(await this.ensureAuth())) return;
-        const ref = getRoomDocRef(code);
-        const snap = await getDoc(ref);
-        if (!snap.exists()) return showMultiError(`Room "${code}" not found.`);
-        const data = snap.data();
-        if (data.guestId && data.guestId !== auth.currentUser.uid) {
-          return showMultiError('This room is already full.');
+        const btn = document.getElementById('join-room-btn');
+        const origText = btn ? btn.textContent : 'Join';
+        if (btn) { btn.disabled = true; btn.textContent = '...'; }
+        try {
+          if (!(await this.ensureAuth())) return;
+          const ref = getRoomDocRef(code);
+          const snap = await getDoc(ref);
+          if (!snap.exists()) return showMultiError(`Room "${code}" not found.`);
+          const data = snap.data();
+          if (data.guestId && data.guestId !== auth.currentUser.uid) {
+            return showMultiError('This room is already full.');
+          }
+          currentRoomId = code;
+          isHost = false;
+          this.isHost = false;
+          this.roomId = code;
+          const user = auth.currentUser;
+          const displayName = user.displayName || user.email || `Guest-${user.uid.slice(0, 5)}`;
+          await updateDoc(ref, {
+            guestId: user.uid,
+            guestName: displayName,
+            guestChar: archetype,
+          });
+          this.listenRoom(code);
+          setConnStatus(`Joined ${code}`, 'bg-sky-400');
+        } catch (err) {
+          console.error('Join room error:', err);
+          showMultiError('Could not join room: ' + (err.message || err.code || err));
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = origText; }
         }
-        currentRoomId = code;
-        isHost = false;
-        this.isHost = false;
-        this.roomId = code;
-        const user = auth.currentUser;
-        const displayName = user.displayName || user.email || `Guest-${user.uid.slice(0, 5)}`;
-        await updateDoc(ref, {
-          guestId: user.uid,
-          guestName: displayName,
-          guestChar: archetype,
-        });
-        this.listenRoom(code);
-        setConnStatus(`Joined ${code}`, 'bg-sky-400');
       },
       async updateCharacter(archetype) {
         if (!currentRoomId || !db) return;
